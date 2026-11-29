@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Lean Coffee Board</title>
+<style>
+  :root{
+    --ink:#2b2420;
+    --ink-soft:#6b6055;
+    --paper:#faf7f2;
+    --panel:#ffffff;
+    --line:#e6ddd0;
+    --brew:#8a5a3d;
+    --brew-dark:#6b4128;
+    --brew-light:#f0e2d3;
+    --gold:#c78a3d;
+    --gold-dark:#8f6224;
+    --gold-light:#faedd6;
+    --sage:#6c7c5f;
+    --sage-light:#e7ede1;
+    --sage-dark:#48532e;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;}
+  .board-wrap{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background:var(--paper);
+    color:var(--ink);
+    padding:28px 24px 40px;
+    border-radius:16px;
+  }
+  .top{
+    display:flex;
+    align-items:flex-end;
+    justify-content:space-between;
+    gap:16px;
+    margin-bottom:22px;
+    flex-wrap:wrap;
+  }
+  .title{
+    font-family: Georgia, "Times New Roman", serif;
+    font-size:26px;
+    font-weight:700;
+    margin:0 0 4px;
+    letter-spacing:-0.01em;
+  }
+  .subtitle{
+    font-size:13px;
+    color:var(--ink-soft);
+    margin:0;
+  }
+  .meta{
+    display:flex;
+    gap:10px;
+    align-items:center;
+  }
+  .clock{
+    font-variant-numeric: tabular-nums;
+    font-size:13px;
+    color:var(--ink-soft);
+    background:var(--panel);
+    border:1px solid var(--line);
+    padding:6px 12px;
+    border-radius:999px;
+  }
+  .add-row{
+    display:flex;
+    gap:8px;
+    margin-bottom:24px;
+  }
+  .add-row input[type=text]{
+    flex:1;
+    font-size:14px;
+    padding:11px 14px;
+    border-radius:10px;
+    border:1px solid var(--line);
+    background:var(--panel);
+    color:var(--ink);
+    outline:none;
+  }
+  .add-row input[type=text]:focus{
+    border-color:var(--brew);
+    box-shadow:0 0 0 3px var(--brew-light);
+  }
+  .add-row button{
+    font-size:14px;
+    font-weight:600;
+    padding:11px 18px;
+    border-radius:10px;
+    border:none;
+    background:var(--brew);
+    color:#fff;
+    cursor:pointer;
+  }
+  .add-row button:hover{ background:var(--brew-dark); }
+
+  .columns{
+    display:grid;
+    grid-template-columns:1fr 1fr 1fr;
+    gap:16px;
+  }
+  @media (max-width: 720px){
+    .columns{ grid-template-columns:1fr; }
+  }
+  @media (max-width: 600px){
+    .board-wrap{ padding:18px 14px 32px; border-radius:0; }
+    .title{ font-size:22px; }
+    .top{ margin-bottom:16px; }
+    .add-row{ margin-bottom:18px; }
+    .add-row input[type=text]{ padding:13px 14px; font-size:16px; }
+    .add-row button{ padding:13px 16px; }
+    .column{ padding:12px; min-height:0; }
+    .card-row{ flex-wrap:wrap; row-gap:8px; }
+    .card-actions{ flex-wrap:wrap; }
+    .icon-btn{ padding:8px 12px; font-size:13px; min-height:36px; }
+    .vote-btn{ padding:8px 13px; font-size:13px; min-height:36px; }
+    .timer-controls button{ padding:8px 12px; font-size:12px; min-height:34px; }
+    .clock{ padding:8px 14px; }
+  }
+  .column{
+    background:rgba(255,255,255,0.5);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:14px;
+    min-height:260px;
+    display:flex;
+    flex-direction:column;
+  }
+  .column.drag-over{
+    border-color:var(--gold);
+    background:var(--gold-light);
+  }
+  .col-head{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:12px;
+    padding-bottom:10px;
+    border-bottom:2px solid var(--line);
+  }
+  .col-head h2{
+    font-size:13px;
+    text-transform:uppercase;
+    letter-spacing:0.06em;
+    margin:0;
+    font-weight:700;
+    color:var(--ink-soft);
+  }
+  .count-pill{
+    font-size:12px;
+    font-weight:700;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:999px;
+    padding:2px 9px;
+    color:var(--ink-soft);
+  }
+  .col-todiscuss .col-head h2{ color:var(--gold-dark); }
+  .col-discussing .col-head h2{ color:var(--brew-dark); }
+  .col-discussed .col-head h2{ color:var(--sage-dark); }
+
+  .cards{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    flex:1;
+  }
+  .empty-hint{
+    font-size:12px;
+    color:var(--ink-soft);
+    opacity:0.6;
+    padding:16px 4px;
+    text-align:center;
+    font-style:italic;
+  }
+  .card{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:12px 12px 10px;
+    cursor:grab;
+    box-shadow:0 1px 2px rgba(43,36,32,0.04);
+  }
+  .card.dragging{ opacity:0.4; }
+  .card-topic{
+    font-size:14px;
+    line-height:1.4;
+    margin:0 0 10px;
+    word-break:break-word;
+  }
+  .card-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+  }
+  .vote-btn{
+    display:flex;
+    align-items:center;
+    gap:5px;
+    font-size:12px;
+    font-weight:700;
+    background:var(--gold-light);
+    color:var(--gold-dark);
+    border:none;
+    border-radius:999px;
+    padding:5px 11px;
+    cursor:pointer;
+  }
+  .vote-btn:hover{ background:#f2dcb2; }
+  .card-actions{
+    display:flex;
+    gap:6px;
+  }
+  .icon-btn{
+    font-size:12px;
+    border:1px solid var(--line);
+    background:var(--panel);
+    color:var(--ink-soft);
+    border-radius:7px;
+    padding:5px 8px;
+    cursor:pointer;
+    white-space:nowrap;
+  }
+  .icon-btn:hover{ background:var(--paper); }
+  .icon-btn.danger:hover{ color:#a33; border-color:#e0b3b3; background:#fdf2f2; }
+
+  .timer-box{
+    margin-top:10px;
+    padding-top:10px;
+    border-top:1px dashed var(--line);
+  }
+  .timer-display{
+    font-variant-numeric:tabular-nums;
+    font-size:20px;
+    font-weight:700;
+    text-align:center;
+    margin-bottom:6px;
+  }
+  .timer-display.warn{ color:#a33; }
+  .timer-controls{
+    display:flex;
+    gap:6px;
+    justify-content:center;
+  }
+  .timer-controls button{
+    font-size:11px;
+    border:1px solid var(--line);
+    background:var(--panel);
+    border-radius:7px;
+    padding:4px 8px;
+    cursor:pointer;
+  }
+  .timer-controls button.primary{
+    background:var(--brew);
+    color:#fff;
+    border-color:var(--brew);
+  }
+  #alarm-overlay{
+    display:none; position:fixed; inset:0; z-index:1000;
+    background:rgba(0,0,0,.6); align-items:center; justify-content:center;
+  }
+  .alarm-card{
+    background:#fff; border-radius:14px; padding:28px 32px; text-align:center;
+    max-width:90vw; box-shadow:0 10px 40px rgba(0,0,0,.4);
+    animation:alarm-pulse 1s infinite;
+  }
+  .alarm-card h2{ margin:0 0 6px; font-size:28px; color:#a33; }
+  .alarm-card p{ margin:0 0 18px; font-size:15px; }
+  .alarm-card button{
+    font-size:16px; padding:10px 20px; margin:0 6px; border-radius:9px;
+    border:1px solid var(--line); background:var(--panel); cursor:pointer;
+  }
+  .alarm-card button.primary{ background:#a33; color:#fff; border-color:#a33; }
+  @keyframes alarm-pulse{ 50%{ transform:scale(1.03); } }
+  [hidden]{ display:none !important; }
+  .join-card{
+    max-width:380px; margin:8vh auto 0; background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; padding:24px;
+  }
+  .join-card label{ display:block; font-size:12px; color:var(--ink-soft); margin:14px 0 4px; }
+  .join-card input{
+    width:100%; font-size:16px; padding:11px 14px; border-radius:10px;
+    border:1px solid var(--line); background:var(--panel); color:var(--ink); outline:none;
+  }
+  .join-card input:focus{ border-color:var(--brew); box-shadow:0 0 0 3px var(--brew-light); }
+  .join-card button{
+    width:100%; margin-top:18px; font-size:15px; font-weight:600; padding:12px; border-radius:10px;
+    border:none; background:var(--brew); color:#fff; cursor:pointer;
+  }
+  .join-card button:hover{ background:var(--brew-dark); }
+  .join-card button:disabled{ opacity:0.6; cursor:default; }
+  .error-text{ color:#a33; font-size:13px; min-height:18px; margin:10px 0 0; }
+  .board-error{ margin:-14px 0 12px; }
+  .meta{ flex-wrap:wrap; }
+  .votes-left{
+    font-size:13px; font-weight:700; background:var(--gold-light); color:var(--gold-dark);
+    padding:6px 12px; border-radius:999px;
+  }
+  .card-author{ font-size:11px; color:var(--ink-soft); margin:-6px 0 10px; }
+  .vote-group{ display:flex; align-items:center; gap:4px; }
+  .vote-btn:disabled{ opacity:0.55; cursor:default; }
+  .vote-btn:disabled:hover{ background:var(--gold-light); }
+  .footer-note{
+    margin-top:18px;
+    font-size:12px;
+    color:var(--ink-soft);
+    text-align:center;
+  }
+</style>
+</head>
+<body>
+<div class="board-wrap" id="join-screen" hidden>
+  <form class="join-card" id="join-form">
+    <p class="title">Lean coffee</p>
+    <p class="subtitle">Enter your meeting number and name to join.</p>
+    <label for="join-number">Meeting number</label>
+    <input type="text" id="join-number" inputmode="numeric" pattern="[0-9]{1,9}" title="Numbers only" autocomplete="off" required />
+    <label for="join-name">Your name</label>
+    <input type="text" id="join-name" maxlength="40" autocomplete="name" required />
+    <button type="submit" id="join-btn">Join meeting</button>
+    <p class="error-text" id="join-error" role="alert"></p>
+  </form>
+</div>
+
+<div class="board-wrap" id="board" hidden>
+  <div class="top">
+    <div>
+      <p class="title" id="board-title">Lean coffee</p>
+      <p class="subtitle" id="board-subtitle"></p>
+    </div>
+    <div class="meta">
+      <span class="votes-left" id="votes-left"></span>
+      <button class="icon-btn" id="leave-btn">Leave meeting</button>
+      <span class="clock" id="wallclock">--:--</span>
+    </div>
+  </div>
+
+  <p class="error-text board-error" id="board-error" role="alert"></p>
+
+  <div class="add-row">
+    <input type="text" id="topic-input" placeholder="Add a discussion topic and press enter" maxlength="500" />
+    <button id="add-btn">Add topic</button>
+  </div>
+
+  <div class="columns">
+    <div class="column col-todiscuss" data-col="todiscuss">
+      <div class="col-head">
+        <h2>To discuss</h2>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="icon-btn" id="sort-todiscuss-btn">Sort</button>
+          <span class="count-pill" id="count-todiscuss">0</span>
+        </div>
+      </div>
+      <div class="cards" id="cards-todiscuss"></div>
+    </div>
+    <div class="column col-discussing" data-col="discussing">
+      <div class="col-head">
+        <h2>Discussing</h2>
+        <span class="count-pill" id="count-discussing">0</span>
+      </div>
+      <div class="cards" id="cards-discussing"></div>
+    </div>
+    <div class="column col-discussed" data-col="discussed">
+      <div class="col-head">
+        <h2>Discussed</h2>
+        <span class="count-pill" id="count-discussed">0</span>
+      </div>
+      <div class="cards" id="cards-discussed"></div>
+    </div>
+  </div>
+
+  <p class="footer-note">Drag cards between columns, or use the arrow buttons. You have 3 votes per meeting; use &minus; to take one back. Synced live for everyone in this meeting.</p>
+</div>
+
+<div id="alarm-overlay">
+  <div class="alarm-card">
+    <h2>&#9200; Time's up!</h2>
+    <p id="alarm-topic"></p>
+    <button class="primary" id="alarm-stop">Stop</button>
+    <button id="alarm-add">+1 min</button>
+  </div>
+</div>
+<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+  var SUPABASE_URL = 'https://qkkcvbafkderoxlxvjww.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_FzDjgkUIrncKMuyt253GsA_qK2fGKH1';
+  var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  var TABLE = 'lean_coffee_topics';
+  var TIMER_DEFAULT = 5 * 60;
+
+  var MAX_VOTES = 3;
+  var SESSION_KEY = 'leanCoffeeSession';
+  var NAME_KEY = 'leanCoffeeName';
+
+  var state = { topics: [], todiscussOrder: [], myVotes: {} };
+  var session = null;   // { meeting: number, name: string }
+  var channel = null;
+
+  function $(id){ return document.getElementById(id); }
+
+  var errorTimer = null;
+  function showError(error){
+    console.error(error);
+    $('board-error').textContent = error.message || 'Something went wrong';
+    clearTimeout(errorTimer);
+    errorTimer = setTimeout(function(){ $('board-error').textContent = ''; }, 5000);
+  }
+  function report(res){ if(res.error) showError(res.error); }
+
+  function votesUsed(){
+    return Object.keys(state.myVotes).reduce(function(sum, id){ return sum + state.myVotes[id]; }, 0);
+  }
+
+  function findTopic(id){
+    return state.topics.find(function(x){ return x.id === id; });
+  }
+
+  function syncTodiscussOrder(){
+    var currentIds = state.topics.filter(function(t){ return t.col === 'todiscuss'; }).map(function(t){ return t.id; });
+    var idSet = {};
+    currentIds.forEach(function(id){ idSet[id] = true; });
+    state.todiscussOrder = state.todiscussOrder.filter(function(id){ return idSet[id]; });
+    var known = {};
+    state.todiscussOrder.forEach(function(id){ known[id] = true; });
+    currentIds.forEach(function(id){ if(!known[id]) state.todiscussOrder.push(id); });
+  }
+
+  function sortTodiscuss(){
+    syncTodiscussOrder();
+    state.todiscussOrder.sort(function(idA, idB){
+      var a = findTopic(idA), b = findTopic(idB);
+      if(!a || !b) return 0;
+      if(b.votes !== a.votes) return b.votes - a.votes;
+      return a.text.toLowerCase().localeCompare(b.text.toLowerCase());
+    });
+    render();
+  }
+
+  function addTopic(text){
+    text = text.trim();
+    if(!text || !session) return;
+    sb.from(TABLE).insert({
+      text: text, meeting_number: session.meeting, created_by: session.name
+    }).select().single().then(function(res){
+      if(res.error){ showError(res.error); return; }
+      if(session && res.data.meeting_number === session.meeting){ upsertLocal(res.data); render(); }
+    });
+  }
+
+  function moveTopic(id, col){
+    var t = findTopic(id);
+    if(!t) return;
+    var patch = { col: col };
+    if(t.col === 'discussing' && col !== 'discussing' && t.timer_running){
+      patch.timer_remaining_seconds = liveRemaining(t);
+      patch.timer_running = false;
+      patch.timer_started_at = null;
+    }
+    sb.from(TABLE).update(patch).eq('id', id).then(report);
+  }
+
+  function deleteTopic(id){
+    sb.from(TABLE).delete().eq('id', id).then(function(res){
+      if(res.error){ showError(res.error); return; }
+      removeLocal(id);
+      render();
+      loadMyVotes();
+    });
+  }
+
+  var voteRequest = 0;
+  function loadMyVotes(){
+    if(!session) return;
+    var request = ++voteRequest;
+    sb.rpc('lean_coffee_my_votes', { p_meeting_number: session.meeting, p_name: session.name }).then(function(res){
+      if(request !== voteRequest || !session) return;   // a newer request supersedes this one
+      if(res.error){ showError(res.error); return; }
+      state.myVotes = {};
+      res.data.forEach(function(row){ state.myVotes[row.topic_id] = row.votes; });
+      render();
+    });
+  }
+
+  function changeVote(fn, id){
+    sb.rpc(fn, { p_topic_id: id, p_name: session.name }).then(function(res){
+      if(res.error) showError(res.error);
+      loadTopics();
+      loadMyVotes();
+    });
+  }
+  function vote(id){ changeVote('lean_coffee_cast_vote', id); }
+  function unvote(id){ changeVote('lean_coffee_remove_vote', id); }
+
+  function toggleTimer(t){
+    if(t.timer_running){
+      sb.from(TABLE).update({
+        timer_remaining_seconds: liveRemaining(t),
+        timer_running: false,
+        timer_started_at: null
+      }).eq('id', t.id).then(function(res){ report(res); });
+    } else {
+      sb.from(TABLE).update({
+        timer_running: true,
+        timer_started_at: new Date().toISOString()
+      }).eq('id', t.id).then(function(res){ report(res); });
+    }
+  }
+
+  function addTimerSeconds(t, amount){
+    sb.rpc('lean_coffee_add_timer_seconds', { topic_id: t.id, amount: amount }).then(report);
+  }
+
+  function resetTimer(t){
+    sb.from(TABLE).update({
+      timer_remaining_seconds: t.timer_seconds,
+      timer_running: false,
+      timer_started_at: null
+    }).eq('id', t.id).then(function(res){ report(res); });
+  }
+
+  function liveRemaining(t){
+    if(!t.timer_running || !t.timer_started_at) return Math.max(0, t.timer_remaining_seconds);
+    var elapsed = Math.floor((Date.now() - new Date(t.timer_started_at).getTime()) / 1000);
+    return Math.max(0, t.timer_remaining_seconds - elapsed);
+  }
+
+  function fmt(s){
+    var m = Math.floor(s/60);
+    var sec = s % 60;
+    return (m<10?'0':'')+m+':'+(sec<10?'0':'')+sec;
+  }
+
+  var alarm = { id: null, ctx: null, beepTimer: null };
+
+  function beep(){
+    try{
+      if(!alarm.ctx) alarm.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      var ctx = alarm.ctx;
+      if(ctx.state === 'suspended') ctx.resume();
+      [0, 0.25, 0.5].forEach(function(off){
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'square'; o.frequency.value = 880;
+        g.gain.setValueAtTime(0.0001, ctx.currentTime + off);
+        g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + off + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + off + 0.18);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(ctx.currentTime + off);
+        o.stop(ctx.currentTime + off + 0.2);
+      });
+    }catch(e){ console.error(e); }
+  }
+
+  function startAlarm(t){
+    if(alarm.id === t.id) return;
+    stopAlarm();
+    alarm.id = t.id;
+    document.getElementById('alarm-topic').textContent = t.text;
+    document.getElementById('alarm-overlay').style.display = 'flex';
+    beep();
+    alarm.beepTimer = setInterval(beep, 1500);
+  }
+
+  function stopAlarm(){
+    if(alarm.beepTimer) clearInterval(alarm.beepTimer);
+    alarm.beepTimer = null;
+    alarm.id = null;
+    document.getElementById('alarm-overlay').style.display = 'none';
+  }
+
+  function alarmStop(){
+    var t = findTopic(alarm.id);
+    stopAlarm();
+    if(!t) return;
+    t.timer_running = false; t.timer_remaining_seconds = 0; t.timer_started_at = null;
+    sb.from(TABLE).update({
+      timer_remaining_seconds: 0, timer_running: false, timer_started_at: null
+    }).eq('id', t.id).then(function(res){ report(res); });
+  }
+
+  function alarmAddMinute(){
+    var t = findTopic(alarm.id);
+    stopAlarm();
+    if(!t) return;
+    var now = new Date().toISOString();
+    t.timer_running = true; t.timer_remaining_seconds = 60; t.timer_started_at = now;
+    sb.from(TABLE).update({
+      timer_remaining_seconds: 60, timer_running: true, timer_started_at: now
+    }).eq('id', t.id).then(function(res){ report(res); });
+  }
+
+  function renderTimersOnly(){
+    var expired = null;
+    state.topics.forEach(function(t){
+      if(t.col === 'discussing' && t.timer_running && liveRemaining(t) <= 0) expired = t;
+    });
+    if(expired) startAlarm(expired);
+    else if(alarm.id) stopAlarm();
+
+    state.topics.forEach(function(t){
+      if(t.col !== 'discussing') return;
+      var remaining = liveRemaining(t);
+      var disp = document.getElementById('timer-disp-' + t.id);
+      if(disp){
+        disp.textContent = fmt(remaining);
+        disp.className = 'timer-display' + (remaining <= 30 && remaining > 0 ? ' warn' : '');
+      }
+    });
+  }
+
+  function cardHtml(t){
+    var arrows = '';
+    if(t.col === 'todiscuss'){
+      arrows += '<button class="icon-btn" data-action="move" data-id="'+t.id+'" data-col="discussing">Discuss &rarr;</button>';
+    } else if(t.col === 'discussing'){
+      arrows += '<button class="icon-btn" data-action="move" data-id="'+t.id+'" data-col="todiscuss">&larr; Back</button>';
+      arrows += '<button class="icon-btn" data-action="move" data-id="'+t.id+'" data-col="discussed">Done &rarr;</button>';
+    } else {
+      arrows += '<button class="icon-btn" data-action="move" data-id="'+t.id+'" data-col="discussing">&larr; Reopen</button>';
+    }
+
+    var timerBlock = '';
+    if(t.col === 'discussing'){
+      var remaining = liveRemaining(t);
+      timerBlock =
+        '<div class="timer-box">'+
+          '<div class="timer-display'+(remaining<=30&&remaining>0?' warn':'')+'" id="timer-disp-'+t.id+'">'+fmt(remaining)+'</div>'+
+          '<div class="timer-controls">'+
+            '<button class="primary" data-action="timer-toggle" data-id="'+t.id+'">'+(t.timer_running?'Pause':'Start')+'</button>'+
+            '<button data-action="timer-add" data-id="'+t.id+'" data-amount="60">+1 min</button>'+
+            '<button data-action="timer-reset" data-id="'+t.id+'">Reset</button>'+
+          '</div>'+
+        '</div>';
+    }
+
+    var mine = state.myVotes[t.id] || 0;
+    var noneLeft = votesUsed() >= MAX_VOTES;
+
+    return (
+      '<div class="card" draggable="true" data-id="'+t.id+'">'+
+        '<p class="card-topic">'+escapeHtml(t.text)+'</p>'+
+        (t.created_by ? '<p class="card-author">Added by '+escapeHtml(t.created_by)+'</p>' : '')+
+        '<div class="card-row">'+
+          '<div class="vote-group">'+
+            '<button class="vote-btn" data-action="vote" data-id="'+t.id+'" title="Add a vote"'+(noneLeft?' disabled':'')+'><span>&#9650;</span>'+t.votes+'</button>'+
+            (mine ? '<button class="icon-btn" data-action="unvote" data-id="'+t.id+'" title="Take back one of your votes">&minus; yours: '+mine+'</button>' : '')+
+          '</div>'+
+          '<div class="card-actions">'+arrows+
+            '<button class="icon-btn danger" data-action="delete" data-id="'+t.id+'">Remove</button>'+
+          '</div>'+
+        '</div>'+
+        timerBlock+
+      '</div>'
+    );
+  }
+
+  function escapeHtml(s){
+    var d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function render(){
+    if(!session) return;
+    var left = Math.max(0, MAX_VOTES - votesUsed());
+    $('votes-left').textContent = left + (left === 1 ? ' vote left' : ' votes left');
+    syncTodiscussOrder();
+    var cols = { todiscuss: [], discussing: [], discussed: [] };
+    state.topics.forEach(function(t){ if(t.col !== 'todiscuss') cols[t.col].push(t); });
+    cols.todiscuss = state.todiscussOrder.map(findTopic).filter(Boolean);
+
+    ['todiscuss','discussing','discussed'].forEach(function(colKey){
+      var container = document.getElementById('cards-' + colKey);
+      var list = cols[colKey];
+      document.getElementById('count-' + colKey).textContent = list.length;
+      if(list.length === 0){
+        container.innerHTML = '<div class="empty-hint">No topics here</div>';
+      } else {
+        container.innerHTML = list.map(cardHtml).join('');
+      }
+    });
+
+    attachCardListeners();
+  }
+
+  function attachCardListeners(){
+    document.querySelectorAll('[data-action="vote"]').forEach(function(el){
+      el.onclick = function(){ vote(el.getAttribute('data-id')); };
+    });
+    document.querySelectorAll('[data-action="unvote"]').forEach(function(el){
+      el.onclick = function(){ unvote(el.getAttribute('data-id')); };
+    });
+    document.querySelectorAll('[data-action="move"]').forEach(function(el){
+      el.onclick = function(){ moveTopic(el.getAttribute('data-id'), el.getAttribute('data-col')); };
+    });
+    document.querySelectorAll('[data-action="delete"]').forEach(function(el){
+      el.onclick = function(){ deleteTopic(el.getAttribute('data-id')); };
+    });
+    document.querySelectorAll('[data-action="timer-toggle"]').forEach(function(el){
+      el.onclick = function(){
+        var t = findTopic(el.getAttribute('data-id'));
+        if(t) toggleTimer(t);
+      };
+    });
+    document.querySelectorAll('[data-action="timer-add"]').forEach(function(el){
+      el.onclick = function(){
+        var t = findTopic(el.getAttribute('data-id'));
+        if(t) addTimerSeconds(t, parseInt(el.getAttribute('data-amount'), 10));
+      };
+    });
+    document.querySelectorAll('[data-action="timer-reset"]').forEach(function(el){
+      el.onclick = function(){
+        var t = findTopic(el.getAttribute('data-id'));
+        if(t) resetTimer(t);
+      };
+    });
+
+    document.querySelectorAll('.card').forEach(function(card){
+      card.addEventListener('dragstart', function(e){
+        card.classList.add('dragging');
+        e.dataTransfer.setData('text/plain', card.getAttribute('data-id'));
+      });
+      card.addEventListener('dragend', function(){
+        card.classList.remove('dragging');
+      });
+    });
+  }
+
+  document.querySelectorAll('.column').forEach(function(col){
+    col.addEventListener('dragover', function(e){
+      e.preventDefault();
+      col.classList.add('drag-over');
+    });
+    col.addEventListener('dragleave', function(){
+      col.classList.remove('drag-over');
+    });
+    col.addEventListener('drop', function(e){
+      e.preventDefault();
+      col.classList.remove('drag-over');
+      var id = e.dataTransfer.getData('text/plain');
+      moveTopic(id, col.getAttribute('data-col'));
+    });
+  });
+
+  document.getElementById('add-btn').onclick = function(){
+    var input = document.getElementById('topic-input');
+    addTopic(input.value);
+    input.value = '';
+    input.focus();
+  };
+  document.getElementById('topic-input').addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){
+      addTopic(this.value);
+      this.value = '';
+    }
+  });
+  document.getElementById('alarm-stop').onclick = alarmStop;
+  document.getElementById('alarm-add').onclick = alarmAddMinute;
+  document.getElementById('sort-todiscuss-btn').onclick = sortTodiscuss;
+
+  function tickClock(){
+    var now = new Date();
+    var h = now.getHours(), m = now.getMinutes();
+    document.getElementById('wallclock').textContent =
+      (h%12===0?12:h%12) + ':' + (m<10?'0':'')+m + (h<12?' am':' pm');
+  }
+  tickClock();
+  setInterval(tickClock, 1000 * 30);
+  setInterval(renderTimersOnly, 1000);
+
+  function upsertLocal(row){
+    var i = state.topics.findIndex(function(x){ return x.id === row.id; });
+    if(i === -1) state.topics.push(row); else state.topics[i] = row;
+  }
+
+  function removeLocal(id){
+    state.topics = state.topics.filter(function(x){ return x.id !== id; });
+  }
+
+  function loadTopics(){
+    if(!session) return;
+    var meeting = session.meeting;
+    sb.from(TABLE).select('*').eq('meeting_number', meeting)
+      .order('created_at', { ascending: true }).then(function(res){
+        if(!session || session.meeting !== meeting) return;
+        if(res.error){ showError(res.error); return; }
+        state.topics = res.data;
+        render();
+      });
+  }
+
+  function subscribe(){
+    var filter = 'meeting_number=eq.' + session.meeting;
+    function changed(payload){
+      if(!session || payload.new.meeting_number !== session.meeting) return;
+      upsertLocal(payload.new);
+      render();
+      loadMyVotes();
+    }
+    channel = sb.channel('lean_coffee_meeting_' + session.meeting)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: TABLE, filter: filter }, changed)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: TABLE, filter: filter }, changed)
+      // delete events carry only the id and cannot be filtered by meeting
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: TABLE }, function(payload){
+        if(!session || !findTopic(payload.old.id)) return;
+        removeLocal(payload.old.id);
+        render();
+        loadMyVotes();
+      })
+      .subscribe(function(status){
+        // load once live (and again after a reconnect) so no change is missed
+        if(status === 'SUBSCRIBED'){ loadTopics(); loadMyVotes(); }
+      });
+  }
+
+  function enterMeeting(meeting, title, name){
+    session = { meeting: meeting, name: name };
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    localStorage.setItem(NAME_KEY, name);
+    history.replaceState(null, '', '?meeting=' + meeting);
+    state = { topics: [], todiscussOrder: [], myVotes: {} };
+    $('board-title').textContent = title || 'Lean coffee';
+    $('board-subtitle').textContent = 'Meeting ' + meeting + ' \u00b7 You are ' + name;
+    $('board-error').textContent = '';
+    $('join-screen').hidden = true;
+    $('board').hidden = false;
+    render();
+    loadTopics();
+    loadMyVotes();
+    subscribe();
+  }
+
+  function showJoin(meeting){
+    $('board').hidden = true;
+    $('join-screen').hidden = false;
+    $('join-number').value = meeting || '';
+    $('join-name').value = localStorage.getItem(NAME_KEY) || '';
+    $(meeting ? 'join-name' : 'join-number').focus();
+  }
+
+  function joinMeeting(meeting, name){
+    $('join-btn').disabled = true;
+    $('join-error').textContent = '';
+    sb.rpc('lean_coffee_get_meeting', { p_meeting_number: meeting }).then(function(res){
+      $('join-btn').disabled = false;
+      if(res.error){
+        console.error(res.error);
+        showJoin(meeting);
+        $('join-error').textContent = 'Could not reach the meeting service. Please try again.';
+      } else if(!res.data.length){
+        showJoin(meeting);
+        $('join-error').textContent = 'There is no meeting number ' + meeting + '. Check with your administrator.';
+      } else {
+        enterMeeting(meeting, res.data[0].title, name);
+      }
+    });
+  }
+
+  function leaveMeeting(){
+    if(channel) sb.removeChannel(channel);
+    channel = null;
+    session = null;
+    stopAlarm();
+    state = { topics: [], todiscussOrder: [], myVotes: {} };
+    sessionStorage.removeItem(SESSION_KEY);
+    history.replaceState(null, '', window.location.pathname);
+    $('topic-input').value = '';
+    $('join-error').textContent = '';
+    showJoin();
+  }
+
+  $('join-form').onsubmit = function(e){
+    e.preventDefault();
+    var number = $('join-number').value.trim();
+    var name = $('join-name').value.trim().replace(/\s+/g, ' ');
+    if(!/^[0-9]{1,9}$/.test(number) || !name){
+      $('join-error').textContent = 'Enter a meeting number and your name.';
+      return;
+    }
+    joinMeeting(Number(number), name);
+  };
+  $('leave-btn').onclick = leaveMeeting;
+
+  // A page refresh stays in the meeting; a new visit asks again.
+  var linked = new URLSearchParams(window.location.search).get('meeting');
+  linked = /^[0-9]{1,9}$/.test(linked || '') ? Number(linked) : null;
+  var saved = null;
+  try{ saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); }catch(e){ console.error(e); }
+  if(saved && saved.meeting && saved.name && (!linked || linked === saved.meeting)){
+    joinMeeting(saved.meeting, saved.name);
+  } else {
+    showJoin(linked);
+  }
+})();
+</script>
+</body>
+</html>

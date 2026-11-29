@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lean Coffee - Meeting Admin</title>
+<style>
+  :root{
+    --ink:#2b2420; --ink-soft:#6b6055; --paper:#faf7f2; --panel:#ffffff; --line:#e6ddd0;
+    --brew:#8a5a3d; --brew-dark:#6b4128; --brew-light:#f0e2d3; --sage-dark:#48532e;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  .wrap{ max-width:760px; margin:0 auto; padding:28px 20px 40px; }
+  h1{ font-family: Georgia, "Times New Roman", serif; font-size:26px; margin:0 0 4px; }
+  h2{ font-size:13px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-soft); margin:0 0 12px; }
+  .subtitle{ font-size:13px; color:var(--ink-soft); margin:0 0 22px; }
+  .panel{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
+  form{ display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
+  label{ display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--ink-soft); flex:1; min-width:140px; }
+  input{
+    font-size:16px; padding:10px 12px; border-radius:10px; border:1px solid var(--line);
+    background:var(--panel); color:var(--ink); outline:none; width:100%;
+  }
+  input:focus{ border-color:var(--brew); box-shadow:0 0 0 3px var(--brew-light); }
+  button{
+    font-size:14px; font-weight:600; padding:11px 18px; border-radius:10px; border:none;
+    background:var(--brew); color:#fff; cursor:pointer;
+  }
+  button:hover{ background:var(--brew-dark); }
+  button.secondary{
+    background:var(--panel); color:var(--ink-soft); border:1px solid var(--line);
+    font-size:12px; font-weight:400; padding:6px 10px; border-radius:7px;
+  }
+  button.secondary:hover{ background:var(--paper); }
+  .message{ font-size:13px; min-height:18px; margin:0 0 12px; color:var(--sage-dark); }
+  .message.error{ color:#a33; }
+  .table-scroll{ overflow-x:auto; }
+  table{ width:100%; border-collapse:collapse; font-size:14px; }
+  th, td{ text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th{ font-size:12px; color:var(--ink-soft); }
+  td.actions{ white-space:nowrap; text-align:right; }
+  td.actions button{ margin-left:6px; }
+  a{ color:var(--brew-dark); }
+  [hidden]{ display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Meeting admin</h1>
+  <p class="subtitle">Set up meeting numbers for the <a href="index.html">Lean coffee board</a>.</p>
+  <p class="message" id="message" role="status"></p>
+
+  <div class="panel" id="login-panel">
+    <h2>Administrator sign in</h2>
+    <form id="login-form">
+      <label>Admin passcode
+        <input type="password" id="passcode" autocomplete="current-password" required>
+      </label>
+      <button type="submit">Sign in</button>
+    </form>
+  </div>
+
+  <div id="admin-area" hidden>
+    <div class="panel">
+      <h2>New meeting</h2>
+      <form id="create-form">
+        <label>Meeting number
+          <input type="number" id="new-number" min="1" max="999999999" step="1" required>
+        </label>
+        <label>Title (optional)
+          <input type="text" id="new-title" maxlength="100">
+        </label>
+        <button type="submit">Create meeting</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>Meetings</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Number</th><th>Title</th><th>Created</th><th>Topics</th><th>Votes</th><th></th></tr></thead>
+          <tbody id="meeting-rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <button class="secondary" id="refresh-btn">Refresh</button>
+    <button class="secondary" id="signout-btn">Sign out</button>
+  </div>
+</div>
+<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+  var SUPABASE_URL = 'https://qkkcvbafkderoxlxvjww.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_FzDjgkUIrncKMuyt253GsA_qK2fGKH1';
+  var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  var PASS_KEY = 'leanCoffeeAdminPasscode';
+  var passcode = null;
+
+  function $(id){ return document.getElementById(id); }
+
+  function showMessage(text, isError){
+    $('message').textContent = text || '';
+    $('message').className = 'message' + (isError ? ' error' : '');
+  }
+
+  function meetingLink(number){
+    var url = new URL('index.html', window.location.href);
+    url.searchParams.set('meeting', number);
+    return url.href;
+  }
+
+  function cell(tr, content){
+    var td = document.createElement('td');
+    td.append(content);
+    tr.appendChild(td);
+    return td;
+  }
+
+  function button(label, onClick){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'secondary';
+    b.textContent = label;
+    b.onclick = onClick;
+    return b;
+  }
+
+  function renderMeetings(list){
+    var body = $('meeting-rows');
+    body.textContent = '';
+    if(!list.length){
+      var empty = document.createElement('tr');
+      cell(empty, 'No meetings yet').colSpan = 6;
+      body.appendChild(empty);
+    }
+    list.forEach(function(m){
+      var tr = document.createElement('tr');
+      var link = document.createElement('a');
+      link.href = meetingLink(m.meeting_number);
+      link.target = '_blank';
+      link.textContent = m.meeting_number;
+      cell(tr, link);
+      cell(tr, m.title || '');
+      cell(tr, new Date(m.created_at).toLocaleDateString());
+      cell(tr, String(m.topic_count));
+      cell(tr, String(m.vote_count));
+      var actions = cell(tr, '');
+      actions.className = 'actions';
+      actions.appendChild(button('Copy link', function(){ copyLink(m.meeting_number); }));
+      actions.appendChild(button('Reset votes', function(){ resetVotes(m.meeting_number); }));
+      body.appendChild(tr);
+    });
+    var highest = list.reduce(function(max, m){ return Math.max(max, m.meeting_number); }, 0);
+    if(!$('new-number').value && highest < 999999999) $('new-number').value = highest + 1;
+  }
+
+  function loadMeetings(){
+    return sb.rpc('lean_coffee_admin_list_meetings', { p_passcode: passcode }).then(function(res){
+      if(res.error){
+        if(res.error.code === '28000') signOut();
+        showMessage(res.error.message, true);
+        return false;
+      }
+      $('login-panel').hidden = true;
+      $('admin-area').hidden = false;
+      renderMeetings(res.data);
+      return true;
+    });
+  }
+
+  function signIn(value){
+    passcode = value;
+    showMessage('');
+    loadMeetings().then(function(ok){
+      if(ok) sessionStorage.setItem(PASS_KEY, value);
+    });
+  }
+
+  function signOut(){
+    passcode = null;
+    sessionStorage.removeItem(PASS_KEY);
+    $('passcode').value = '';
+    $('meeting-rows').textContent = '';
+    $('admin-area').hidden = true;
+    $('login-panel').hidden = false;
+    showMessage('');
+  }
+
+  function copyLink(number){
+    var link = meetingLink(number);
+    if(!navigator.clipboard){ showMessage('Link: ' + link); return; }
+    navigator.clipboard.writeText(link).then(
+      function(){ showMessage('Link to meeting ' + number + ' copied.'); },
+      function(){ showMessage('Link: ' + link); }
+    );
+  }
+
+  function resetVotes(number){
+    if(!window.confirm('Reset all votes in meeting ' + number + '? Everyone gets their 3 votes back.')) return;
+    sb.rpc('lean_coffee_admin_reset_votes', { p_passcode: passcode, p_meeting_number: number }).then(function(res){
+      if(res.error){ showMessage(res.error.message, true); return; }
+      showMessage('Votes reset for meeting ' + number + '.');
+      loadMeetings();
+    });
+  }
+
+  $('login-form').onsubmit = function(e){
+    e.preventDefault();
+    signIn($('passcode').value);
+  };
+
+  $('create-form').onsubmit = function(e){
+    e.preventDefault();
+    var number = Number($('new-number').value);
+    sb.rpc('lean_coffee_admin_create_meeting', {
+      p_passcode: passcode, p_meeting_number: number, p_title: $('new-title').value
+    }).then(function(res){
+      if(res.error){ showMessage(res.error.message, true); return; }
+      showMessage('Meeting ' + number + ' created.');
+      $('new-number').value = '';
+      $('new-title').value = '';
+      loadMeetings();
+    });
+  };
+
+  $('refresh-btn').onclick = function(){ showMessage(''); loadMeetings(); };
+  $('signout-btn').onclick = signOut;
+
+  var saved = sessionStorage.getItem(PASS_KEY);
+  if(saved) signIn(saved);
+})();
+</script>
+</body>
+</html>
