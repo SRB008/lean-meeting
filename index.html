@@ -314,9 +314,11 @@
 <div class="board-wrap" id="join-screen" hidden>
   <form class="join-card" id="join-form">
     <p class="title">Lean coffee</p>
-    <p class="subtitle">Enter your meeting number and name to join.</p>
+    <p class="subtitle">Enter your meeting number, PIN and name to join.</p>
     <label for="join-number">Meeting number</label>
     <input type="text" id="join-number" inputmode="numeric" pattern="[0-9]{1,9}" title="Numbers only" autocomplete="off" required />
+    <label for="join-pin">Meeting PIN</label>
+    <input type="password" id="join-pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" title="4 digits" autocomplete="off" required />
     <label for="join-name">Your name</label>
     <input type="text" id="join-name" maxlength="40" autocomplete="name" required />
     <button type="submit" id="join-btn">Join meeting</button>
@@ -387,7 +389,17 @@
 (function(){
   var SUPABASE_URL = 'https://qkkcvbafkderoxlxvjww.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_FzDjgkUIrncKMuyt253GsA_qK2fGKH1';
-  var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  // Every request made while in a meeting carries that meeting's access key
+  var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    global: { fetch: function(input, init){
+      if(session){
+        var headers = new Headers(init && init.headers);
+        headers.set('x-meeting-key', session.key);
+        init = Object.assign({}, init, { headers: headers });
+      }
+      return fetch(input, init);
+    } }
+  });
   var TABLE = 'lean_coffee_topics';
   var TIMER_DEFAULT = 5 * 60;
 
@@ -396,7 +408,7 @@
   var NAME_KEY = 'leanCoffeeName';
 
   var state = { topics: [], todiscussOrder: [], myVotes: {} };
-  var session = null;   // { meeting: number, name: string }
+  var session = null;   // { meeting: number, name: string, key: string, title: string }
   var channel = null;
 
   function $(id){ return document.getElementById(id); }
@@ -477,7 +489,10 @@
     var request = ++voteRequest;
     sb.rpc('lean_coffee_my_votes', { p_meeting_number: session.meeting, p_name: session.name }).then(function(res){
       if(request !== voteRequest || !session) return;   // a newer request supersedes this one
-      if(res.error){ showError(res.error); return; }
+      if(res.error){
+        if(res.error.code === '28000') accessEnded(); else showError(res.error);
+        return;
+      }
       state.myVotes = {};
       res.data.forEach(function(row){ state.myVotes[row.topic_id] = row.votes; });
       render();
@@ -791,39 +806,33 @@
       });
   }
 
+  var reloadTimer = null;
+  function reloadSoon(){   // several changes can arrive together
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(function(){ loadTopics(); loadMyVotes(); }, 150);
+  }
+
+  // The database signals that something changed; the data itself is then fetched with the access key
   function subscribe(){
-    var filter = 'meeting_number=eq.' + session.meeting;
-    function changed(payload){
-      if(!session || payload.new.meeting_number !== session.meeting) return;
-      upsertLocal(payload.new);
-      render();
-      loadMyVotes();
-    }
-    channel = sb.channel('lean_coffee_meeting_' + session.meeting)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: TABLE, filter: filter }, changed)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: TABLE, filter: filter }, changed)
-      // delete events carry only the id and cannot be filtered by meeting
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: TABLE }, function(payload){
-        if(!session || !findTopic(payload.old.id)) return;
-        removeLocal(payload.old.id);
-        render();
-        loadMyVotes();
-      })
+    channel = sb.channel('lean_coffee:' + session.key)
+      .on('broadcast', { event: 'changed' }, reloadSoon)
+      .on('broadcast', { event: 'revoked' }, function(){ loadMyVotes(); })
       .subscribe(function(status){
         // load once live (and again after a reconnect) so no change is missed
-        if(status === 'SUBSCRIBED'){ loadTopics(); loadMyVotes(); }
+        if(status === 'SUBSCRIBED') reloadSoon();
       });
   }
 
-  function enterMeeting(meeting, title, name){
-    session = { meeting: meeting, name: name };
+  function enterMeeting(joined){
+    session = joined;
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    localStorage.setItem(NAME_KEY, name);
-    history.replaceState(null, '', '?meeting=' + meeting);
+    localStorage.setItem(NAME_KEY, session.name);
+    history.replaceState(null, '', '?meeting=' + session.meeting);
     state = { topics: [], todiscussOrder: [], myVotes: {} };
-    $('board-title').textContent = title || 'Lean coffee';
-    $('board-subtitle').textContent = 'Meeting ' + meeting + ' \u00b7 You are ' + name;
+    $('board-title').textContent = session.title || 'Lean coffee';
+    $('board-subtitle').textContent = 'Meeting ' + session.meeting + ' \u00b7 You are ' + session.name;
     $('board-error').textContent = '';
+    $('join-pin').value = '';
     $('join-screen').hidden = true;
     $('board').hidden = false;
     render();
@@ -837,25 +846,41 @@
     $('join-screen').hidden = false;
     $('join-number').value = meeting || '';
     $('join-name').value = localStorage.getItem(NAME_KEY) || '';
-    $(meeting ? 'join-name' : 'join-number').focus();
+    $('join-pin').value = '';
+    $(meeting ? 'join-pin' : 'join-number').focus();
   }
 
-  function joinMeeting(meeting, name){
+  function joinMeeting(meeting, pin, name){
     $('join-btn').disabled = true;
     $('join-error').textContent = '';
-    sb.rpc('lean_coffee_get_meeting', { p_meeting_number: meeting }).then(function(res){
+    sb.rpc('lean_coffee_join', { p_meeting_number: meeting, p_pin: pin }).then(function(res){
       $('join-btn').disabled = false;
       if(res.error){
         console.error(res.error);
-        showJoin(meeting);
         $('join-error').textContent = 'Could not reach the meeting service. Please try again.';
-      } else if(!res.data.length){
-        showJoin(meeting);
+        return;
+      }
+      var result = res.data;
+      if(result.status === 'ok'){
+        enterMeeting({ meeting: meeting, name: name, key: result.access_key, title: result.title });
+      } else if(result.status === 'not_found'){
         $('join-error').textContent = 'There is no meeting number ' + meeting + '. Check with your administrator.';
+      } else if(result.status === 'locked'){
+        $('join-error').textContent = 'Too many wrong PINs for this meeting. Try again in 15 minutes.';
       } else {
-        enterMeeting(meeting, res.data[0].title, name);
+        $('join-error').textContent = 'That PIN is not correct.';
+        $('join-pin').value = '';
+        $('join-pin').focus();
       }
     });
+  }
+
+  // The administrator changed the PIN, or the saved access is out of date
+  function accessEnded(){
+    var meeting = session.meeting;
+    leaveMeeting();
+    showJoin(meeting);
+    $('join-error').textContent = 'Please enter the meeting PIN to rejoin.';
   }
 
   function leaveMeeting(){
@@ -874,12 +899,13 @@
   $('join-form').onsubmit = function(e){
     e.preventDefault();
     var number = $('join-number').value.trim();
+    var pin = $('join-pin').value.trim();
     var name = $('join-name').value.trim().replace(/\s+/g, ' ');
-    if(!/^[0-9]{1,9}$/.test(number) || !name){
-      $('join-error').textContent = 'Enter a meeting number and your name.';
+    if(!/^[0-9]{1,9}$/.test(number) || !/^[0-9]{4}$/.test(pin) || !name){
+      $('join-error').textContent = 'Enter a meeting number, its 4 digit PIN and your name.';
       return;
     }
-    joinMeeting(Number(number), name);
+    joinMeeting(Number(number), pin, name);
   };
   $('leave-btn').onclick = leaveMeeting;
 
@@ -888,8 +914,8 @@
   linked = /^[0-9]{1,9}$/.test(linked || '') ? Number(linked) : null;
   var saved = null;
   try{ saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); }catch(e){ console.error(e); }
-  if(saved && saved.meeting && saved.name && (!linked || linked === saved.meeting)){
-    joinMeeting(saved.meeting, saved.name);
+  if(saved && saved.meeting && saved.name && saved.key && (!linked || linked === saved.meeting)){
+    enterMeeting(saved);   // an out of date key sends the visitor back to the join screen
   } else {
     showJoin(linked);
   }

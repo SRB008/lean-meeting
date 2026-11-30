@@ -71,6 +71,9 @@
         <label>Meeting number
           <input type="number" id="new-number" min="1" max="999999999" step="1" required>
         </label>
+        <label>PIN (4 digits)
+          <input type="text" id="new-pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" title="4 digits" autocomplete="off" required>
+        </label>
         <label>Title (optional)
           <input type="text" id="new-title" maxlength="100">
         </label>
@@ -82,7 +85,7 @@
       <h2>Meetings</h2>
       <div class="table-scroll">
         <table>
-          <thead><tr><th>Number</th><th>Title</th><th>Created</th><th>Topics</th><th>Votes</th><th></th></tr></thead>
+          <thead><tr><th>Number</th><th>Title</th><th>PIN</th><th>Created</th><th>Topics</th><th>Votes</th><th></th></tr></thead>
           <tbody id="meeting-rows"></tbody>
         </table>
       </div>
@@ -134,7 +137,7 @@
     body.textContent = '';
     if(!list.length){
       var empty = document.createElement('tr');
-      cell(empty, 'No meetings yet').colSpan = 6;
+      cell(empty, 'No meetings yet').colSpan = 7;
       body.appendChild(empty);
     }
     list.forEach(function(m){
@@ -145,17 +148,36 @@
       link.textContent = m.meeting_number;
       cell(tr, link);
       cell(tr, m.title || '');
+      cell(tr, m.pin);
       cell(tr, new Date(m.created_at).toLocaleDateString());
       cell(tr, String(m.topic_count));
       cell(tr, String(m.vote_count));
       var actions = cell(tr, '');
       actions.className = 'actions';
       actions.appendChild(button('Copy link', function(){ copyLink(m.meeting_number); }));
+      var pinButton = button('Change PIN', function(){ changePin(m.meeting_number); });
+      pinButton.hidden = true;   // hidden for now; remove this line to show it again
+      actions.appendChild(pinButton);
       actions.appendChild(button('Reset votes', function(){ resetVotes(m.meeting_number); }));
       body.appendChild(tr);
     });
     var highest = list.reduce(function(max, m){ return Math.max(max, m.meeting_number); }, 0);
     if(!$('new-number').value && highest < 999999999) $('new-number').value = highest + 1;
+  }
+
+  function randomPin(){
+    var n = crypto.getRandomValues(new Uint32Array(1))[0] % 10000;
+    return ('000' + n).slice(-4);
+  }
+
+  function changePin(number){
+    var pin = window.prompt('New 4 digit PIN for meeting ' + number + '. Everyone in the meeting will have to join again.', randomPin());
+    if(pin === null) return;
+    sb.rpc('lean_coffee_admin_set_pin', { p_passcode: passcode, p_meeting_number: number, p_pin: pin.trim() }).then(function(res){
+      if(res.error){ showMessage(res.error.message, true); return; }
+      showMessage('PIN changed for meeting ' + number + '.');
+      loadMeetings();
+    });
   }
 
   function loadMeetings(){
@@ -168,6 +190,7 @@
       $('login-panel').hidden = true;
       $('admin-area').hidden = false;
       renderMeetings(res.data);
+      if(!$('new-pin').value) $('new-pin').value = randomPin();
       return true;
     });
   }
@@ -185,6 +208,7 @@
     sessionStorage.removeItem(PASS_KEY);
     $('passcode').value = '';
     $('meeting-rows').textContent = '';
+    $('new-pin').value = '';
     $('admin-area').hidden = true;
     $('login-panel').hidden = false;
     showMessage('');
@@ -217,12 +241,13 @@
     e.preventDefault();
     var number = Number($('new-number').value);
     sb.rpc('lean_coffee_admin_create_meeting', {
-      p_passcode: passcode, p_meeting_number: number, p_title: $('new-title').value
+      p_passcode: passcode, p_meeting_number: number, p_pin: $('new-pin').value, p_title: $('new-title').value
     }).then(function(res){
       if(res.error){ showMessage(res.error.message, true); return; }
       showMessage('Meeting ' + number + ' created.');
       $('new-number').value = '';
       $('new-title').value = '';
+      $('new-pin').value = '';
       loadMeetings();
     });
   };
